@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.config.env import load_env
 
@@ -32,6 +33,7 @@ def create_app(config_name: str | None = None, init_admin: bool = True):
 
     app = Flask(__name__)
     app.config.from_object(config_cls)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     log_level = logging.DEBUG if app.config.get("DEBUG") else logging.INFO
     logging.basicConfig(
