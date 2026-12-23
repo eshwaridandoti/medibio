@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Register | MediBio</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <div class="brand-icon">
+                <i class="fa-solid fa-leaf"></i>
+            </div>
+            <h4 class="mb-1 fw-bold" style="color: var(--primary);">MediBio</h4>
+            <p class="text-muted small mb-0">Biomedical Waste Segregation &amp; Chain-of-Custody</p>
+        </div>
+        <div class="auth-body">
+            <h5 class="text-center fw-semibold mb-4">Create Account</h5>
+
+            {% if error %}
+                <div class="alert alert-danger border-0 py-2 small">{{ error }}</div>
+            {% endif %}
+
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="mb-3">
+                    <label class="form-label fw-medium small text-secondary">Email</label>
+                    <input type="email" name="email" class="form-control bg-light border-0 py-2.5" placeholder="you@example.com" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-medium small text-secondary">Password</label>
+                    <input type="password" name="password" minlength="6" class="form-control bg-light border-0 py-2.5" placeholder="Minimum 6 characters" required>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label fw-medium small text-secondary">Role</label>
+                    <select name="role" class="form-select bg-light border-0 py-2.5" required>
+                        <option value="">Select Role</option>
+                        <option value="facility">Facility (Hospital / Clinic / Lab)</option>
+                        <option value="collector">Collector (Transport Worker)</option>
+                        <option value="disposal">Disposal Unit (CBWTF)</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn action-btn-primary w-100 py-2.5 rounded-3">
+                    <i class="fa-solid fa-user-plus me-2"></i>Register
+                </button>
+            </form>
+        </div>
+        <div class="auth-footer">
+            <small class="text-muted">
+                Already have an account?
+                <a href="{{ url_for('auth.login') }}" class="fw-semibold text-decoration-none" style="color: var(--primary);">Sign In</a>
+            </small>
+        </div>
+    </div>
+</div>
+</body>
+</html>

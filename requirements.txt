@@ -1,0 +1,9 @@
+Flask
+Flask-WTF
+fpdf2
+supabase
+waitress
+flask-login
+flask-session
+python-dotenv
+tzdata

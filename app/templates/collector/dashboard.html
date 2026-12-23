@@ -1,0 +1,356 @@
+{% extends "base.html" %}
+{% block title %}Collector Dashboard | MediBio{% endblock %}
+
+{% block sidebar_nav %}
+<a href="{{ url_for('collector.dashboard') }}" class="nav-link active"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
+<a href="{{ url_for('collector.profile_setup') }}" class="nav-link"><i class="fa-solid fa-id-badge"></i> Profile</a>
+{% endblock %}
+
+{% block breadcrumb %}Collector Dashboard{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Hero Banner -->
+    <div class="dashboard-hero d-flex align-items-center justify-content-between">
+        <div>
+            <h3 class="fw-bold mb-1">Welcome back, {{ current_user.details.get('collector_name', 'Collector') }}</h3>
+            <p class="mb-0 text-white-50 small"><i class="fa-solid fa-truck-moving me-1"></i> Agency: {{ current_user.details.get('agency_name', 'N/A') }} • Vehicle: {{ current_user.details.get('vehicle_number', 'N/A') }} ({{ current_user.details.get('assigned_zone', 'General Zone') }})</p>
+        </div>
+        <div class="d-none d-md-block">
+            <button class="btn btn-light fw-bold text-success shadow-sm px-3 py-2" onclick="openFacilityScanner()">
+                <i class="fa-solid fa-camera me-1"></i> Scan Facility QR
+            </button>
+        </div>
+    </div>
+
+    <!-- Summary Stat Cards -->
+    <div class="row g-4 mb-4">
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-amber">
+                        <i class="fa-solid fa-boxes-packing"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Pending Pickups</div>
+                        <div class="stat-value">{{ pending_pickup }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-emerald">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Total Collected</div>
+                        <div class="stat-value">{{ total_collected }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-blue">
+                        <i class="fa-solid fa-location-dot"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Assigned Zone</div>
+                        <div class="fs-6 fw-bold text-dark mt-1">{{ current_user.details.get('assigned_zone', 'Central Zone') }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-purple">
+                        <i class="fa-solid fa-id-card"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Auth Status</div>
+                        <div class="mt-1">
+                            {% if current_user.status == "ACTIVE" %}
+                                <span class="status-badge bg-success"><i class="fa-solid fa-shield-check me-1"></i> Approved</span>
+                            {% else %}
+                                <span class="status-badge bg-warning"><i class="fa-solid fa-clock me-1"></i> Pending</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scanner Action Hero Tile -->
+    <div class="civic-card mb-4 p-4 text-center bg-white border-0 shadow-sm rounded-4">
+        <div class="row align-items-center justify-content-center">
+            <div class="col-lg-8">
+                <div class="d-inline-flex align-items-center justify-content-center p-3 bg-success-subtle text-success rounded-circle mb-3">
+                    <i class="fa-solid fa-qrcode fs-2"></i>
+                </div>
+                <h5 class="fw-bold mb-2">Arrived at a Waste Generation Facility?</h5>
+                <p class="text-muted small mb-3">Scan the facility's official QR code before collecting waste batches to log verification.</p>
+                <button class="btn action-btn-primary py-2.5 px-4 rounded-3 fw-bold" onclick="openFacilityScanner()">
+                    <i class="fa-solid fa-camera me-2"></i> Scan Facility QR Code
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Today's Pickups Section -->
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h5 class="fw-bold text-dark mb-0"><i class="fa-solid fa-truck-ramp-box me-2 text-success"></i> Active Pickup Queue</h5>
+        <div class="d-flex gap-2">
+            <span class="badge bg-primary-subtle text-primary border px-3 py-2">{{ assigned_to_me }} Assigned to You</span>
+            <span class="badge bg-light text-secondary border px-3 py-2">{{ recent_items|length }} Total Batches</span>
+        </div>
+    </div>
+
+    {% for item in recent_items %}
+    {% set i = item.waste %}
+    {% set sla = item.sla %}
+    <div class="civic-card mb-3 p-3">
+        <div class="row align-items-center">
+            <div class="col-md-3 mb-2 mb-md-0">
+                <div class="fw-bold text-dark fs-6">{{ i.facility_id.details.get('facility_name', 'Facility') if i.facility_id else 'Facility' }}</div>
+                <small class="text-muted"><i class="fa-solid fa-location-dot me-1"></i> {{ i.facility_id.details.get('address', 'Location specified on verification') if i.facility_id else '' }}</small>
+            </div>
+            <div class="col-md-3 mb-2 mb-md-0">
+                <span class="cpcb-pill cpcb-{{ i.category|lower }}">{{ i.category }}</span>
+                <span class="text-muted ms-1">• {{ i.quantity }} kg</span>
+                {% if sla.sla_state == 'OVERDUE' %}
+                <span class="badge bg-danger ms-1">Overdue {{ sla.age_hours }}h</span>
+                {% elif sla.sla_state == 'DUE_SOON' %}
+                <span class="badge bg-warning text-dark ms-1">{{ sla.remaining_hours }}h left</span>
+                {% endif %}
+                {% if i.status == 'assigned' and i.collected_by %}
+                <div class="small text-primary mt-1"><i class="fa-solid fa-user-tag me-1"></i>Assigned: {{ i.collected_by.details.get('collector_name') or i.collected_by.email }}</div>
+                {% endif %}
+            </div>
+            <div class="col-md-4 mb-2 mb-md-0">
+                <div class="d-flex align-items-center flex-wrap gap-1">
+                    <span class="status-badge {% if i.status == 'pending' %}bg-warning{% else %}bg-secondary{% endif %}">Pending</span>
+                    <i class="fa-solid fa-angle-right text-muted small"></i>
+                    <span class="status-badge {% if i.status == 'assigned' %}bg-primary{% else %}bg-secondary{% endif %}">Assigned</span>
+                    <i class="fa-solid fa-angle-right text-muted small"></i>
+                    <span class="status-badge {% if i.status == 'collected' %}bg-info{% else %}bg-secondary{% endif %}">Picked Up</span>
+                    {% if i.status == "disposed" %}
+                    <i class="fa-solid fa-angle-right text-muted small"></i>
+                    <span class="status-badge bg-success">Disposed</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="col-md-2 text-md-end">
+                {% if i.status in ("pending", "assigned", "CREATED") %}
+                <div class="btn-group">
+                    <button class="btn btn-sm btn-success fw-bold px-3 py-1.5" onclick="openBatchScanner()">
+                        <i class="fa-solid fa-camera me-1"></i> Scan QR
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger px-2" onclick="openIssueModal('{{ i.id }}')" title="Report Issue">
+                        <i class="fa-solid fa-triangle-exclamation"></i>
+                    </button>
+                </div>
+                {% else %}
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold">
+                    <i class="fa-solid fa-check me-1"></i> {{ i.status|capitalize }}
+                </span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
+    {% if not recent_items %}
+    <div class="civic-card p-5 text-center text-muted">
+        <i class="fa-solid fa-box-open fs-1 text-light-emphasis mb-3"></i>
+        <h6 class="fw-bold mb-1">No pickups scheduled for today</h6>
+        <p class="small mb-0">Check back later or contact your dispatch agency.</p>
+    </div>
+    {% endif %}
+
+    <!-- Hand Over Section -->
+    <div class="civic-card mt-4 p-4 border-start border-4 border-success">
+        <h6 class="fw-bold text-dark mb-2"><i class="fa-solid fa-building-circle-check text-success me-2"></i> Hand Over to Disposal Unit</h6>
+        <p class="text-muted small mb-3">Select the receiving treatment plant or CBWTF facility to log waste batch transfer.</p>
+        <div class="row g-3 align-items-center">
+            <div class="col-md-8">
+                <select class="form-select bg-light border-0 py-2.5">
+                    <option selected disabled>Select Authorized Disposal Facility</option>
+                    <option>Central Incinerator Facility (CBWTF-01)</option>
+                    <option>BioWaste Autoclave Treatment Unit (AUT-02)</option>
+                    <option>Regional Hazardous Waste Storage (RWS-03)</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <button class="btn action-btn-primary w-100 py-2.5 fw-bold">
+                    <i class="fa-solid fa-truck-ramp-box me-1"></i> Mark as Handed Over
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modals -->
+<!-- Issue Reporting Modal -->
+<div class="modal fade" id="issueModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-danger text-white border-0 py-3">
+                <h6 class="modal-title fw-bold"><i class="fa-solid fa-triangle-exclamation me-2"></i> Report Pickup Issue</h6>
+                <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <label class="form-label fw-semibold">Issue Type</label>
+                <select class="form-select bg-light border-0 py-2.5 mb-3" id="issueType">
+                    <option>Facility Closed / Locked</option>
+                    <option>Waste Not Segregated Properly</option>
+                    <option>Quantity Discrepancy</option>
+                    <option>Unsafe Handling Condition</option>
+                    <option>Other</option>
+                </select>
+                <label class="form-label fw-semibold">Remarks & Context</label>
+                <textarea class="form-control bg-light border-0" rows="3" id="issueRemarks" placeholder="Describe the issue in detail..."></textarea>
+            </div>
+            <div class="modal-footer border-0 p-4 pt-0">
+                <button class="btn btn-light text-secondary border-0" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-danger fw-bold px-4" onclick="submitIssue()">Submit Report</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- QR Scanner Modal -->
+<div class="modal fade" id="qrScannerModal" tabindex="-1">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content bg-black">
+            <div class="modal-header bg-dark text-white border-0">
+                <h6 class="modal-title fw-bold"><i class="fa-solid fa-camera me-2"></i> Align QR Code inside Frame</h6>
+                <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0 d-flex align-items-center justify-content-center position-relative">
+                <video id="video" autoplay playsinline style="width:100%;height:100%;object-fit:cover;"></video>
+                <canvas id="canvas" hidden></canvas>
+            </div>
+            <div class="modal-footer bg-dark border-0 justify-content-center">
+                <span id="scanStatus" class="text-white-50 small"><i class="fa-solid fa-spinner fa-spin me-2"></i> Scanning...</span>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+<script>
+let currentIssueWasteId = null;
+
+function openIssueModal(wasteId) {
+    currentIssueWasteId = wasteId;
+    new bootstrap.Modal(document.getElementById("issueModal")).show();
+}
+
+function submitIssue() {
+    const issueType = document.getElementById("issueType").value;
+    const remarks = document.getElementById("issueRemarks").value;
+    if (!issueType) { alert("Please select issue type"); return; }
+
+    fetch("/collector/api/report_issue", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            waste_id: currentIssueWasteId,
+            issue_type: issueType,
+            remarks: remarks
+        })
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            alert("Issue reported successfully");
+            bootstrap.Modal.getInstance(document.getElementById("issueModal")).hide();
+            window.location.reload();
+        } else { alert(data.message); }
+    })
+    .catch(() => { alert("Failed to report issue"); });
+}
+
+let videoStream;
+let scanMode = "facility";
+
+function openFacilityScanner() { scanMode = "facility"; openScanner(); }
+function openBatchScanner() { scanMode = "batch"; openScanner(); }
+
+function openScanner() {
+    const modal = new bootstrap.Modal(document.getElementById("qrScannerModal"));
+    modal.show();
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+    .then(stream => {
+        videoStream = stream;
+        const video = document.getElementById("video");
+        video.srcObject = stream;
+        scanQR();
+    }).catch(err => { alert("Camera access denied or unverified"); });
+}
+
+function scanQR() {
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const qr = jsQR(imageData.data, imageData.width, imageData.height);
+
+        if (qr) {
+            if (scanMode === "facility") {
+                const qrData = qr.data;
+                if (!qrData.startsWith("FACILITY:")) { alert("Invalid Facility QR Code"); stopCamera(); return; }
+                const facilityId = qrData.split(":")[1];
+                fetch(`/collector/api/verify_facility/${facilityId}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            document.getElementById("scanStatus").innerText = "✅ Facility Verified";
+                            alert(`Facility Verified:\n${data.facility.name}`);
+                            window.location.reload();
+                        } else { alert(data.message); window.location.reload(); }
+                    })
+                    .catch(() => { alert("Verification failed"); });
+                stopCamera();
+            }
+
+            if (scanMode === "batch") {
+                const qrData = qr.data;
+                if (!qrData.startsWith("WASTE:")) { alert("Invalid Waste QR Code"); stopCamera(); return; }
+                const batchId = qrData.split(":")[1];
+                fetch(`/collector/api/collect_waste/${batchId}`, { method: "POST" })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            document.getElementById("scanStatus").innerText = "✅ Waste Batch Collected";
+                            alert("Waste Batch Collected:\n" + qr.data);
+                            window.location.reload();
+                        } else { alert(data.message); window.location.reload(); }
+                    })
+                    .catch(() => { alert("Verification failed"); });
+                stopCamera();
+            }
+            stopCamera();
+            return;
+        }
+    }
+    requestAnimationFrame(scanQR);
+}
+
+function stopCamera() {
+    if (videoStream) { videoStream.getTracks().forEach(track => track.stop()); }
+}
+</script>
+{% endblock %}

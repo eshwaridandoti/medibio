@@ -1,0 +1,541 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ current_user.details.get('facility_name', 'Facility') }} Dashboard | MediBio{% endblock %}
+
+{% block sidebar_nav %}
+<a href="{{ url_for('facility.dashboard') }}" class="nav-link active"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
+<a href="{{ url_for('facility.profile_setup') }}" class="nav-link"><i class="fa-solid fa-building"></i> Profile</a>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+    @media print {
+        body * { visibility: hidden; }
+        .modal-content, .modal-content * { visibility: visible; }
+        .modal-dialog { max-width: 300px; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Hero Banner -->
+    <div class="dashboard-hero d-flex align-items-center justify-content-between">
+        <div>
+            <h3 class="fw-bold mb-1">Welcome back, {{ current_user.details.get('facility_name', 'Facility') }}</h3>
+            <p class="mb-0 text-white-50 small"><i class="fa-solid fa-hospital me-1"></i> {{ current_user.details.get('facility_type', 'Medical Facility') }} • Registration ID: {{ current_user.details.get('registration_id', 'N/A') }}</p>
+        </div>
+        <div class="d-none d-md-block">
+            <button class="btn btn-light fw-bold text-success shadow-sm px-3 py-2" data-bs-toggle="modal" data-bs-target="#generateWasteModal">
+                <i class="fa-solid fa-plus-circle me-1"></i> Register New Waste
+            </button>
+        </div>
+    </div>
+
+    <!-- Summary KPI Cards -->
+    <div class="row g-4 mb-4">
+        <div class="col-xl-3 col-md-6">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-emerald">
+                        <i class="fa-solid fa-weight-hanging"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Waste Generated Today</div>
+                        <div class="stat-value">{{ waste_today }} <span class="fs-6 text-muted fw-normal">kg</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-md-6">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-amber">
+                        <i class="fa-solid fa-clock"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Pending Pickups</div>
+                        <div class="stat-value">{{ pending_pickup }} <span class="fs-6 text-muted fw-normal">batches</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-md-6">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-blue">
+                        <i class="fa-solid fa-shield-check"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Compliance Status</div>
+                        <div class="fs-5 fw-bold text-success mt-1"><i class="fa-solid fa-circle-check me-1"></i> Verified</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-3 col-md-6">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-purple">
+                        <i class="fa-solid fa-qrcode"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Facility QR Code</div>
+                        <button class="btn btn-sm btn-outline-primary mt-1 py-1 px-2 fw-semibold" data-bs-toggle="modal" data-bs-target="#qrModal">
+                            <i class="fa-solid fa-eye me-1"></i> View Code
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 48-Hour Statutory Alert Bar -->
+    {% if analytics.overdue_count > 0 %}
+    <div class="alert alert-danger mb-4 shadow-sm border-0 d-flex align-items-center rounded-3 p-3">
+        <i class="fa-solid fa-circle-exclamation fs-4 me-3"></i>
+        <div>
+            <strong class="d-block mb-1">48-Hour Statutory Limit Exceeded ({{ analytics.overdue_count }} batch{{ 'es' if analytics.overdue_count > 1 else '' }})</strong>
+            <span class="small">Under Bio-Medical Waste Management Rules (2016), waste must be handed over within 48 hours of generation.</span>
+        </div>
+    </div>
+    {% elif analytics.due_soon_count > 0 %}
+    <div class="alert alert-warning mb-4 shadow-sm border-0 d-flex align-items-center rounded-3 p-3">
+        <i class="fa-solid fa-clock fs-4 me-3 text-warning"></i>
+        <div>
+            <strong class="d-block mb-1">Approaching 48-Hour Handover Deadline ({{ analytics.due_soon_count }} batch{{ 'es' if analytics.due_soon_count > 1 else '' }})</strong>
+            <span class="small text-secondary">Schedule or confirm collector pickup immediately to maintain CPCB compliance.</span>
+        </div>
+    </div>
+    {% elif pending_pickup > 0 %}
+    <div class="alert alert-warning mb-4 shadow-sm border-0 d-flex align-items-center rounded-3 p-3">
+        <i class="fa-solid fa-triangle-exclamation fs-4 me-3 text-warning"></i>
+        <div>
+            <strong class="d-block mb-1">Pickup Pending Notice</strong>
+            <span class="small text-secondary">You have {{ pending_pickup }} waste batch(es) awaiting collector pickup. Please ensure proper color segregation in designated storage bins.</span>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="row g-4">
+        <!-- Quick Actions & Compliance Column -->
+        <div class="col-lg-4">
+            <div class="civic-card mb-4">
+                <div class="card-body p-4">
+                    <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-3">Quick Actions</h6>
+                    <div class="d-grid gap-3">
+                        <button class="btn action-btn-primary py-2.5 px-3 rounded-3 d-flex align-items-center justify-content-center gap-2"
+                                data-bs-toggle="modal" data-bs-target="#generateWasteModal">
+                            <i class="fa-solid fa-trash-can fs-5"></i>
+                            <span>Register Waste Batch</span>
+                        </button>
+                        <button class="btn btn-outline-success py-2.5 px-3 rounded-3 d-flex align-items-center justify-content-center gap-2 fw-semibold"
+                                data-bs-toggle="modal" data-bs-target="#qrModal">
+                            <i class="fa-solid fa-qrcode fs-5"></i>
+                            <span>Facility QR Code</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="civic-card mb-4">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-0">48h Compliance Score</h6>
+                        <span class="badge {% if analytics.overdue_count == 0 %}bg-success-subtle text-success border-success-subtle{% else %}bg-danger-subtle text-danger border-danger-subtle{% endif %} border rounded-pill px-2.5 py-1 fw-bold">{{ analytics.compliance_score }}%</span>
+                    </div>
+                    <ul class="list-group list-group-flush mb-3 small">
+                        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-2 border-light">
+                            <span><i class="fa-solid fa-circle-check text-success me-2"></i> CPCB 4-Color Engine</span>
+                            <span class="status-badge bg-success">Active</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-2 border-light">
+                            <span><i class="fa-solid fa-clock-rotate-left text-primary me-2"></i> Overdue (&gt;48h)</span>
+                            <span class="status-badge {% if analytics.overdue_count == 0 %}bg-success{% else %}bg-danger{% endif %}">{{ analytics.overdue_count }}</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-2 border-light">
+                            <span><i class="fa-solid fa-hourglass-half text-warning me-2"></i> Due Soon (36–48h)</span>
+                            <span class="status-badge {% if analytics.due_soon_count == 0 %}bg-secondary{% else %}bg-warning{% endif %}">{{ analytics.due_soon_count }}</span>
+                        </li>
+                    </ul>
+                    <button class="btn btn-light w-100 text-primary fw-semibold rounded-3 py-2 small" data-bs-toggle="modal" data-bs-target="#complianceModal">
+                        View CPCB Rules
+                    </button>
+                </div>
+            </div>
+
+            <div class="civic-card">
+                <div class="card-body p-4">
+                    <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-2">Monthly Compliance Export</h6>
+                    <p class="small text-muted mb-3">Download SPCB audit logs for your facility.</p>
+                    <input type="month" id="facReportMonth" class="form-control form-control-sm bg-light mb-2" value="{{ current_month }}">
+                    <div class="d-flex gap-2">
+                        <a id="facCsvBtn" href="{{ url_for('facility.export_csv', month=current_month) }}" class="btn btn-sm btn-outline-success w-100 fw-semibold">
+                            <i class="fa-solid fa-file-csv me-1"></i> CSV
+                        </a>
+                        <a id="facPdfBtn" href="{{ url_for('facility.export_pdf', month=current_month) }}" class="btn btn-sm btn-outline-danger w-100 fw-semibold">
+                            <i class="fa-solid fa-file-pdf me-1"></i> PDF
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Records Table Column -->
+        <div class="col-lg-8">
+            <div class="civic-card">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <div>
+                            <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1">Recent Waste Batches</h6>
+                            <p class="text-muted small mb-0">Latest waste registrations and pickup status</p>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-custom align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Category</th>
+                                    <th>Quantity</th>
+                                    <th>Generated At</th>
+                                    <th>48h SLA</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in recent_items %}
+                                {% set i = item.waste %}
+                                {% set sla = item.sla %}
+                                <tr>
+                                    <td>
+                                        <span class="cpcb-pill cpcb-{{ i.category|lower }}">{{ i.category }}</span>
+                                        {% if i.subcategory %}<div class="small text-muted mt-1">{{ i.subcategory }}</div>{% endif %}
+                                        {% if i.storage_location %}<div class="small text-muted"><i class="fa-solid fa-location-dot me-1"></i>{{ i.storage_location }}</div>{% endif %}
+                                    </td>
+                                    <td><span class="fw-bold">{{ i.quantity }}</span> <span class="small text-muted">kg</span></td>
+                                    <td class="text-muted small">{{ i.created_at | to_ist | datetime_format('%Y-%m-%d %I:%M %p') }}</td>
+                                    <td>
+                                        {% if sla.sla_state == 'OVERDUE' %}
+                                            <span class="badge bg-danger">Overdue ({{ sla.age_hours }}h)</span>
+                                        {% elif sla.sla_state == 'DUE_SOON' %}
+                                            <span class="badge bg-warning text-dark">Due in {{ sla.remaining_hours }}h</span>
+                                        {% elif sla.sla_state in ('COMPLETED', 'COMPLETED_LATE') %}
+                                            <span class="badge bg-light text-secondary border">{{ sla.age_hours }}h total</span>
+                                        {% else %}
+                                            <span class="badge bg-success-subtle text-success border">{{ sla.remaining_hours }}h left</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="status-badge 
+                                            {% if i.status|lower == 'pending' or i.status|lower == 'created' %}bg-warning
+                                            {% elif i.status|lower == 'assigned' %}bg-primary
+                                            {% elif i.status|lower == 'collected' or i.status|lower == 'in_transit' %}bg-info
+                                            {% elif i.status|lower == 'disposed' or i.status|lower == 'recycled' %}bg-success
+                                            {% else %}bg-secondary{% endif %}">
+                                            {{ i.status|capitalize }}
+                                        </span>
+                                    </td>
+                                    <td class="text-end">
+                                        {% if i.status|lower in ("pending", "created", "assigned") %}
+                                        <button class="btn btn-sm btn-light text-primary rounded-circle shadow-sm" style="width:36px;height:36px;" title="Print QR"
+                                                onclick="openWasteQRCode('{{ i.id }}','{{ i.category }}', '{{ i.quantity }}')">
+                                            <i class="fa-solid fa-qrcode"></i>
+                                        </button>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                                {% if not recent_items %}
+                                <tr>
+                                    <td colspan="6" class="text-center py-5 text-muted">
+                                        <i class="fa-solid fa-box-open fs-1 text-light-emphasis mb-2"></i>
+                                        <p class="mb-0 fw-medium">No waste batches registered yet.</p>
+                                        <small class="text-muted">Click "Register Waste Batch" above to add your first entry.</small>
+                                    </td>
+                                </tr>
+                                {% endif %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modals -->
+<!-- Generate Waste Modal -->
+<div class="modal fade" id="generateWasteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header text-white border-0 py-3" style="background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);">
+                <h5 class="modal-title fw-bold"><i class="fa-solid fa-plus-circle me-2"></i> Register Waste Batch</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Clinical Waste Item (CPCB Rule Engine)</label>
+                        <select class="form-select bg-light border-0 py-2.5" id="wasteItemSelect">
+                            <option value="">Auto-classify by clinical item (optional)</option>
+                            {% for cat, rule in cpcb_rules.items() %}
+                            <optgroup label="{{ rule.name }}">
+                                {% for item in rule['items'] %}
+                                <option value="{{ item.key }}">{{ item.label }}</option>
+                                {% endfor %}
+                            </optgroup>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">CPCB Color Category</label>
+                        <select class="form-select bg-light border-0 py-2.5" id="wasteCategory" required>
+                            <option value="" disabled selected>Select waste category</option>
+                            <option value="YELLOW">Yellow (Infectious & Anatomical)</option>
+                            <option value="RED">Red (Contaminated Recyclable Plastics)</option>
+                            <option value="WHITE">White (Translucent Sharps)</option>
+                            <option value="BLUE">Blue (Glassware & Metallic Implants)</option>
+                            <option value="GENERAL">General Municipal Waste</option>
+                        </select>
+                    </div>
+                    <div id="cpcbGuidanceBox" class="alert alert-light border small d-none mb-3">
+                        <div class="fw-bold mb-1"><i class="fa-solid fa-shield-virus text-success me-1"></i> CPCB Segregation Guidance</div>
+                        <div><strong>Container:</strong> <span id="cpcbContainerText"></span></div>
+                        <div><strong>Treatment:</strong> <span id="cpcbTreatmentText"></span></div>
+                        <div class="text-muted mt-1" id="cpcbSafetyText"></div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Quantity (kg)</label>
+                        <input type="number" class="form-control bg-light border-0 py-2.5" id="wasteQuantity" placeholder="e.g. 12.5"
+                            min="0.1" step="0.1" required>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Temporary Storage Location</label>
+                        <input type="text" class="form-control bg-light border-0 py-2.5" placeholder="e.g. Storage Bay A, Bin 2" id="storageLocation"
+                            required>
+                    </div>
+                    <div class="d-grid gap-2">
+                        <button type="button" class="btn action-btn-primary py-2.5 fw-bold rounded-3" id="submitWasteBtn">Register Batch & Generate QR</button>
+                        <button type="button" class="btn btn-light text-secondary border-0" data-bs-dismiss="modal">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Compliance Modal -->
+<div class="modal fade" id="complianceModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header text-white border-0 py-3" style="background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);">
+                <h5 class="modal-title fw-bold"><i class="fa-solid fa-clipboard-check me-2"></i> Compliance Audit Details</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <ul class="list-group list-group-flush mb-0">
+                    <li class="list-group-item px-0 py-3 border-light"><i class="fa-solid fa-check-circle text-success fs-5 me-2"></i> <strong>Handover Timeliness:</strong> Waste handed over within 48h limit</li>
+                    <li class="list-group-item px-0 py-3 border-light"><i class="fa-solid fa-check-circle text-success fs-5 me-2"></i> <strong>Collector Verification:</strong> Only authorized transport agencies assigned</li>
+                    <li class="list-group-item px-0 py-3 border-light"><i class="fa-solid fa-check-circle text-success fs-5 me-2"></i> <strong>Disposal Audit:</strong> 100% confirmation logs received</li>
+                    <li class="list-group-item px-0 py-3 border-light"><i class="fa-solid fa-triangle-exclamation text-warning fs-5 me-2"></i> <strong>Storage Limit:</strong> Bay A duration at 75% threshold</li>
+                </ul>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button class="btn btn-light w-100 text-primary fw-bold" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- QR Modal -->
+<div class="modal fade" id="qrModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow-lg rounded-4 text-center">
+            <div class="modal-header border-0 pb-0 justify-content-end">
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body pt-0 pb-4">
+                <h5 class="fw-bold mb-3 text-dark">Facility QR Code</h5>
+                <div class="p-3 bg-light rounded-3 d-inline-block mb-3">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=FACILITY:{{ current_user.id }}"
+                        alt="Facility QR Code" class="img-fluid rounded">
+                </div>
+                <p class="mb-0 fw-bold text-dark">{{current_user.details.get('facility_name', 'Facility')}}</p>
+                <p class="text-muted small mb-0">{{current_user.details.get('registration_id', '')}}</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Waste QR Modal -->
+<div class="modal fade" id="wasteQrModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow-lg rounded-4 text-center">
+            <div class="modal-header border-0 pb-0 justify-content-end">
+                <button class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body pt-0 pb-4">
+                <h5 class="fw-bold mb-3 text-dark">Waste Batch QR Code</h5>
+                <div class="p-3 bg-light rounded-3 d-inline-block mb-3">
+                    <img id="wasteQrImage" class="img-fluid rounded" alt="Waste QR Code">
+                </div>
+                <div id="wasteQrDetails" class="small bg-light p-3 rounded-3 mb-3 text-start border"></div>
+                <button class="btn action-btn-primary w-100 fw-bold py-2" onclick="window.print()">
+                    <i class="fa-solid fa-print me-2"></i> Print Label
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    const CPCB_RULES = {{ cpcb_rules | tojson }};
+    const CPCB_ITEM_MAP = {{ cpcb_item_map | tojson }};
+
+    const wasteItemSelect = document.getElementById("wasteItemSelect");
+    const wasteCategorySelect = document.getElementById("wasteCategory");
+    const cpcbGuidanceBox = document.getElementById("cpcbGuidanceBox");
+
+    function updateCpcbGuidance(catKey, itemRule) {
+        const rule = itemRule || CPCB_RULES[catKey];
+        if (!rule) {
+            cpcbGuidanceBox.classList.add("d-none");
+            return;
+        }
+        document.getElementById("cpcbContainerText").innerText = rule.container;
+        document.getElementById("cpcbTreatmentText").innerText = rule.treatment;
+        document.getElementById("cpcbSafetyText").innerText = rule.safety_note;
+        cpcbGuidanceBox.classList.remove("d-none");
+    }
+
+    if (wasteItemSelect) {
+        wasteItemSelect.addEventListener("change", () => {
+            const rule = CPCB_ITEM_MAP[wasteItemSelect.value];
+            if (rule) {
+                wasteCategorySelect.value = rule.category;
+                updateCpcbGuidance(rule.category, rule);
+            } else {
+                updateCpcbGuidance(wasteCategorySelect.value, null);
+            }
+        });
+    }
+
+    if (wasteCategorySelect) {
+        wasteCategorySelect.addEventListener("change", () => {
+            updateCpcbGuidance(wasteCategorySelect.value, null);
+        });
+    }
+
+    const facMonthInput = document.getElementById("facReportMonth");
+    if (facMonthInput) {
+        facMonthInput.addEventListener("change", () => {
+            const m = encodeURIComponent(facMonthInput.value);
+            document.getElementById("facCsvBtn").href = `/facility/reports/export.csv?month=${m}`;
+            document.getElementById("facPdfBtn").href = `/facility/reports/export.pdf?month=${m}`;
+        });
+    }
+
+    const submitWasteBtn = document.getElementById("submitWasteBtn");
+    const generateWasteModal = document.getElementById("generateWasteModal");
+    const wasteQrModal = document.getElementById("wasteQrModal");
+
+    const qrImage = document.getElementById("wasteQrImage");
+    const qrDetails = document.getElementById("wasteQrDetails");
+
+    if (submitWasteBtn) {
+        submitWasteBtn.addEventListener("click", async () => {
+            const wasteItem = wasteItemSelect ? wasteItemSelect.value : "";
+            const category = document.getElementById("wasteCategory").value;
+            const quantity = document.getElementById("wasteQuantity").value;
+            const storage = document.getElementById("storageLocation").value;
+
+            if (!category || !quantity || !storage) {
+                alert("All fields are required");
+                return;
+            }
+
+            submitWasteBtn.disabled = true;
+            submitWasteBtn.innerText = "Processing...";
+
+            try {
+                const res = await fetch("/facility/api/generate_waste", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        waste_item: wasteItem,
+                        category: category,
+                        quantity: quantity,
+                        storage_location: storage
+                    })
+                });
+
+                const data = await res.json();
+
+                if (!data.success) {
+                    alert(data.message || "Failed to generate waste");
+                    return;
+                }
+
+                bootstrap.Modal.getInstance(generateWasteModal).hide();
+
+                const qrPayload = `WASTE:${data.waste_id}`;
+                qrImage.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrPayload)}`;
+                qrDetails.innerHTML = "";
+                [
+                    ["Batch Code", data.batch_code || data.waste_id],
+                    ["CPCB Color", data.category],
+                    ["Clinical Item", data.subcategory || "-"],
+                    ["Container", data.container || "-"],
+                    ["Quantity", `${data.quantity} kg`]
+                ].forEach(([label, val]) => {
+                    const row = document.createElement("div");
+                    row.className = "mb-1";
+                    const lSpan = document.createElement("span");
+                    lSpan.className = "text-muted";
+                    lSpan.textContent = `${label}: `;
+                    const vSpan = document.createElement("span");
+                    vSpan.className = "fw-bold";
+                    vSpan.textContent = val;
+                    row.appendChild(lSpan);
+                    row.appendChild(vSpan);
+                    qrDetails.appendChild(row);
+                });
+
+                setTimeout(() => {
+                    new bootstrap.Modal(wasteQrModal).show();
+                }, 300);
+
+                if (wasteQrModal) {
+                    wasteQrModal.addEventListener('hidden.bs.modal', () => {
+                        window.location.reload();
+                    });
+                }
+
+            } catch (err) {
+                console.log(err);
+                alert("Something went wrong");
+            } finally {
+                submitWasteBtn.disabled = false;
+                submitWasteBtn.innerText = "Register Batch & Generate QR";
+            }
+        });
+    }
+
+    function openWasteQRCode(id, category, quantity) {
+        const qrPayload = `WASTE:${id}`;
+        qrImage.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrPayload)}`;
+        qrDetails.innerHTML = `
+        <div class="mb-1"><span class="text-muted">Batch ID:</span> <span class="fw-bold">${id}</span></div>
+        <div class="mb-1"><span class="text-muted">Category:</span> <span class="fw-bold text-success">${category}</span></div>
+        <div><span class="text-muted">Quantity:</span> <span class="fw-bold">${quantity} kg</span></div>
+        `;
+        new bootstrap.Modal(wasteQrModal).show();
+    }
+</script>
+{% endblock %}

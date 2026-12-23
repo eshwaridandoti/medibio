@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Disposal Profile Setup | MediBio{% endblock %}
+
+{% block sidebar_nav %}
+<a href="{{ url_for('disposal.dashboard') }}" class="nav-link"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
+<a href="{{ url_for('disposal.profile_setup') }}" class="nav-link active"><i class="fa-solid fa-id-badge"></i> Profile</a>
+{% endblock %}
+
+{% block breadcrumb %}Disposal Profile Setup{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="civic-card">
+            <div class="card-body p-4 p-md-5">
+                <h5 class="fw-bold mb-1">Disposal Unit Profile Setup</h5>
+                <p class="text-muted small mb-4">Configure your Common Bio-Medical Waste Treatment Facility (CBWTF) details.</p>
+                {% set saved_methods = current_user.details.get('methods', []) %}
+                <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Disposal Unit Name</label>
+                        <input type="text" class="form-control bg-light" name="unit_name" required value="{{ current_user.details.get('unit_name', '') }}">
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Facility Type</label>
+                            <select class="form-select bg-light" name="facility_type" required>
+                                {% for dtype in ['CBWTF', 'Incinerator', 'Autoclave Facility'] %}
+                                <option {% if current_user.details.get('facility_type') == dtype %}selected{% endif %}>{{ dtype }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">License Number</label>
+                            <input type="text" class="form-control bg-light" name="license_no" required value="{{ current_user.details.get('license_no', '') }}">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-medium d-block">Authorized Disposal Methods</label>
+                        <div class="d-flex flex-wrap gap-3">
+                            {% for method in ['Incineration', 'Autoclaving', 'Chemical Treatment', 'Shredding'] %}
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="methods" value="{{ method }}" id="method-{{ loop.index }}"
+                                    {% if method in saved_methods %}checked{% endif %}>
+                                <label class="form-check-label" for="method-{{ loop.index }}">{{ method }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Max Capacity (kg/day)</label>
+                            <input type="number" class="form-control bg-light" name="capacity_per_day" required value="{{ current_user.details.get('capacity_per_day', '') }}">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Operating Area</label>
+                            <input type="text" class="form-control bg-light" name="operating_area" value="{{ current_user.details.get('operating_area', '') }}">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Contact Person</label>
+                            <input type="text" class="form-control bg-light" name="contact_person" value="{{ current_user.details.get('contact_person', '') }}">
+                        </div>
+                        <div class="col-md-6 mb-4">
+                            <label class="form-label fw-medium">Contact Number</label>
+                            <input type="tel" class="form-control bg-light" name="contact_number" value="{{ current_user.details.get('contact_number', '') }}">
+                        </div>
+                    </div>
+                    <button class="btn action-btn-primary w-100 py-2.5 rounded-3">Save Disposal Profile</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

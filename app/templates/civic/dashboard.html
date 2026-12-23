@@ -1,0 +1,464 @@
+{% extends "base.html" %}
+
+{% block title %}Civic Dashboard | MediBio{% endblock %}
+
+{% block sidebar_nav %}
+<a href="{{ url_for('civic.dashboard') }}" class="nav-link active"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
+{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+{% endblock %}
+
+{% block breadcrumb %}Civic Dashboard{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <!-- Hero Banner -->
+    <div class="dashboard-hero d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+            <h3 class="fw-bold mb-1">Civic Authority Control Room</h3>
+            <p class="mb-0 text-white-50 small"><i class="fa-solid fa-building-shield me-1"></i> Regional Waste Oversight, Worker Dispatch &amp; 48h CPCB Compliance</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <input type="month" id="civicReportMonth" class="form-control form-control-sm" value="{{ current_month }}" style="width: 150px;">
+            <a id="civicCsvBtn" href="{{ url_for('civic.export_csv', month=current_month) }}" class="btn btn-sm btn-light text-success fw-bold shadow-sm">
+                <i class="fa-solid fa-file-csv me-1"></i> CSV
+            </a>
+            <a id="civicPdfBtn" href="{{ url_for('civic.export_pdf', month=current_month) }}" class="btn btn-sm btn-light text-danger fw-bold shadow-sm">
+                <i class="fa-solid fa-file-pdf me-1"></i> PDF
+            </a>
+        </div>
+    </div>
+
+    {% if analytics.overdue_count > 0 %}
+    <div class="alert alert-danger border-0 shadow-sm rounded-3 mb-4 d-flex align-items-center">
+        <i class="fa-solid fa-triangle-exclamation fs-4 me-3"></i>
+        <div>
+            <strong>48-Hour Statutory Alert:</strong> {{ analytics.overdue_count }} batch(es) exceeded the 48-hour CPCB disposal window (Overall 48h Compliance: {{ analytics.compliance_score }}%).
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Summary KPI Cards -->
+    <!-- Category Analytics + Compliance Row -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-8">
+            <div class="civic-card h-100 p-4">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1"><i class="fa-solid fa-chart-column me-2 text-success"></i> CPCB Four-Color Category Analytics</h6>
+                        <p class="text-muted small mb-0">Cumulative biomedical waste volume (kg) by statutory color stream</p>
+                    </div>
+                    <span class="badge bg-success-subtle text-success border px-3 py-1.5 fw-bold">48h Compliance: {{ analytics.compliance_score }}%</span>
+                </div>
+                <canvas id="categoryChart" height="110"></canvas>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="civic-card h-100 p-4">
+                <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-3"><i class="fa-solid fa-layer-group me-2 text-primary"></i> Pipeline Summary</h6>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Pending Dispatch</span><span class="fw-bold text-warning">{{ total_generated }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Assigned to Collector</span><span class="fw-bold text-primary">{{ total_assigned }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Picked Up (In Transit)</span><span class="fw-bold text-info">{{ total_collected }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Disposed at CBWTF</span><span class="fw-bold text-success">{{ total_disposed }}</span>
+                </div>
+                <div class="d-flex justify-content-between pt-2 small">
+                    <span class="text-muted">Overdue (&gt;48h)</span><span class="fw-bold text-danger">{{ analytics.overdue_count }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Worker Dispatch Queue -->
+    <div class="civic-card p-4 mb-4">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+            <div>
+                <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1"><i class="fa-solid fa-truck-fast me-2 text-primary"></i> Live Pickup Queue &amp; Worker Dispatch</h6>
+                <p class="text-muted small mb-0">Assign collection workers to pending batches and monitor 48-hour statutory thresholds</p>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-custom align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Batch</th>
+                        <th>Facility</th>
+                        <th>Category / Qty</th>
+                        <th>48h SLA</th>
+                        <th>Status</th>
+                        <th>Dispatch Collector</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in queue_items %}
+                    {% set w = item.waste %}
+                    {% set sla = item.sla %}
+                    <tr>
+                        <td class="small fw-semibold">{{ w.batch_code or w.id }}</td>
+                        <td class="small">{{ w.facility_id.details.get('facility_name', 'Facility') if w.facility_id else 'Facility' }}</td>
+                        <td class="small"><span class="cpcb-pill cpcb-{{ w.category|lower }}">{{ w.category }}</span> <span class="ms-1">• {{ w.quantity }} kg</span></td>
+                        <td>
+                            {% if sla.sla_state == 'OVERDUE' %}
+                                <span class="badge bg-danger">Overdue ({{ sla.age_hours }}h)</span>
+                            {% elif sla.sla_state == 'DUE_SOON' %}
+                                <span class="badge bg-warning text-dark">{{ sla.remaining_hours }}h left</span>
+                            {% else %}
+                                <span class="badge bg-success-subtle text-success border">{{ sla.remaining_hours }}h left</span>
+                            {% endif %}
+                        </td>
+                        <td><span class="status-badge {% if w.status == 'assigned' %}bg-primary{% else %}bg-warning{% endif %}">{{ w.status|capitalize }}</span></td>
+                        <td>
+                            <div class="d-flex gap-2">
+                                <select id="colSelect-{{ w.id }}" class="form-select form-select-sm" style="min-width: 170px;">
+                                    <option value="">Select Collector</option>
+                                    {% for c in active_collectors %}
+                                    <option value="{{ c.id }}" {% if w._collected_by == c.id %}selected{% endif %}>
+                                        {{ c.details.get('agency_name') or c.email }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                <button class="btn btn-sm action-btn-primary" onclick="assignCollector('{{ w.id }}')">Assign</button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% if not queue_items %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted small">No pending or assigned pickups in queue.</td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-blue">
+                        <i class="fa-solid fa-hospital"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Facilities Registered</div>
+                        <div class="stat-value">{{ total_facilities }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-emerald">
+                        <i class="fa-solid fa-truck"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Active Collectors</div>
+                        <div class="stat-value">{{ total_collectors }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-amber">
+                        <i class="fa-solid fa-scale-balanced"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Waste Generated Today</div>
+                        <div class="stat-value">{{ waste_today_kg }} <span class="fs-6 text-muted fw-normal">kg</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="civic-card">
+                <div class="stat-card">
+                    <div class="stat-icon icon-purple">
+                        <i class="fa-solid fa-fire-burner"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Disposed Today</div>
+                        <div class="stat-value">{{ disposed_today_kg }} <span class="fs-6 text-muted fw-normal">kg</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Category Analytics + Compliance Row -->
+    <div class="row g-4 mb-4">
+        <div class="col-lg-8">
+            <div class="civic-card h-100 p-4">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1"><i class="fa-solid fa-chart-column me-2 text-success"></i> CPCB Four-Color Category Analytics</h6>
+                        <p class="text-muted small mb-0">Cumulative biomedical waste volume (kg) by statutory color stream</p>
+                    </div>
+                    <span class="badge bg-success-subtle text-success border px-3 py-1.5 fw-bold">48h Compliance: {{ analytics.compliance_score }}%</span>
+                </div>
+                <canvas id="categoryChart" height="110"></canvas>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="civic-card h-100 p-4">
+                <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-3"><i class="fa-solid fa-layer-group me-2 text-primary"></i> Pipeline Summary</h6>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Pending Dispatch</span><span class="fw-bold text-warning">{{ total_generated }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Assigned to Collector</span><span class="fw-bold text-primary">{{ total_assigned }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Picked Up (In Transit)</span><span class="fw-bold text-info">{{ total_collected }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-2 border-bottom small">
+                    <span class="text-muted">Disposed at CBWTF</span><span class="fw-bold text-success">{{ total_disposed }}</span>
+                </div>
+                <div class="d-flex justify-content-between pt-2 small">
+                    <span class="text-muted">Overdue (&gt;48h)</span><span class="fw-bold text-danger">{{ analytics.overdue_count }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Worker Dispatch Queue -->
+    <div class="civic-card p-4 mb-4">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+            <div>
+                <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1"><i class="fa-solid fa-truck-fast me-2 text-primary"></i> Live Pickup Queue &amp; Worker Dispatch</h6>
+                <p class="text-muted small mb-0">Assign collection workers to pending batches and monitor 48-hour statutory thresholds</p>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-custom align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Batch</th>
+                        <th>Facility</th>
+                        <th>Category / Qty</th>
+                        <th>48h SLA</th>
+                        <th>Status</th>
+                        <th>Dispatch Collector</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in queue_items %}
+                    {% set w = item.waste %}
+                    {% set sla = item.sla %}
+                    <tr>
+                        <td class="small fw-semibold">{{ w.batch_code or w.id }}</td>
+                        <td class="small">{{ w.facility_id.details.get('facility_name', 'Facility') if w.facility_id else 'Facility' }}</td>
+                        <td class="small"><span class="cpcb-pill cpcb-{{ w.category|lower }}">{{ w.category }}</span> <span class="ms-1">• {{ w.quantity }} kg</span></td>
+                        <td>
+                            {% if sla.sla_state == 'OVERDUE' %}
+                                <span class="badge bg-danger">Overdue ({{ sla.age_hours }}h)</span>
+                            {% elif sla.sla_state == 'DUE_SOON' %}
+                                <span class="badge bg-warning text-dark">{{ sla.remaining_hours }}h left</span>
+                            {% else %}
+                                <span class="badge bg-success-subtle text-success border">{{ sla.remaining_hours }}h left</span>
+                            {% endif %}
+                        </td>
+                        <td><span class="status-badge {% if w.status == 'assigned' %}bg-primary{% else %}bg-warning{% endif %}">{{ w.status|capitalize }}</span></td>
+                        <td>
+                            <div class="d-flex gap-2">
+                                <select id="colSelect-{{ w.id }}" class="form-select form-select-sm" style="min-width: 170px;">
+                                    <option value="">Select Collector</option>
+                                    {% for c in active_collectors %}
+                                    <option value="{{ c.id }}" {% if w._collected_by == c.id %}selected{% endif %}>
+                                        {{ c.details.get('agency_name') or c.email }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                <button class="btn btn-sm action-btn-primary" onclick="assignCollector('{{ w.id }}')">Assign</button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% if not queue_items %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted small">No pending or assigned pickups in queue.</td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <!-- Interactive Map Section -->
+        <div class="col-lg-8">
+            <div class="civic-card h-100 p-4">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <div>
+                        <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1"><i class="fa-solid fa-map-location-dot me-2 text-primary"></i> Live Facility & Collector Tracking</h6>
+                        <p class="text-muted small mb-0">Geographic distribution of waste generation and collection units</p>
+                    </div>
+                </div>
+                <div id="map" class="rounded-3 shadow-sm border" style="height: 380px; width: 100%;"></div>
+            </div>
+        </div>
+
+        <!-- Pending Registrations Panel -->
+        <div class="col-lg-4">
+            <div class="civic-card h-100 p-4">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-0"><i class="fa-solid fa-user-clock me-2 text-warning"></i> Pending Registrations</h6>
+                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill px-2.5 py-1 fw-bold">{{ pending_users|length }} Pending</span>
+                </div>
+                <div class="overflow-auto" style="max-height: 380px;">
+                    {% for u in pending_users %}
+                    <div class="p-3 bg-light rounded-3 mb-3 border">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="fw-bold text-dark">{{ u.email }}</span>
+                            <span class="status-badge bg-info">{{ u.role }}</span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-success w-100 fw-bold py-1.5" onclick="approveUser('{{ u.id }}')">
+                                <i class="fa-solid fa-check me-1"></i> Approve
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger w-100 fw-bold py-1.5" onclick="rejectUser('{{ u.id }}')">
+                                <i class="fa-solid fa-xmark me-1"></i> Reject
+                            </button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    {% if not pending_users %}
+                    <div class="text-center py-5 text-muted">
+                        <i class="fa-solid fa-user-check fs-1 text-light-emphasis mb-2"></i>
+                        <p class="mb-0 fw-medium small">All user registration requests reviewed.</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- System Audit Log Section -->
+    <div class="civic-card p-4 mb-4">
+        <div class="d-flex align-items-center justify-content-between mb-3">
+            <div>
+                <h6 class="text-uppercase fw-bold text-secondary fs-7 tracking-wider mb-1"><i class="fa-solid fa-list-check me-2 text-primary"></i> Real-time Audit Logs</h6>
+                <p class="text-muted small mb-0">System-wide immutable activity trail</p>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-custom align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Actor Role</th>
+                        <th>Action</th>
+                        <th>Message</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in audit_logs %}
+                    <tr>
+                        <td class="text-muted small">{{ log.created_at | to_ist | datetime_format('%Y-%m-%d %I:%M %p') }}</td>
+                        <td><span class="status-badge bg-secondary">{{ log.actor_role }}</span></td>
+                        <td><span class="fw-bold text-dark">{{ log.action }}</span></td>
+                        <td class="text-secondary small">{{ log.message }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% if not audit_logs %}
+                    <tr>
+                        <td colspan="4" class="text-center py-4 text-muted small">No audit logs recorded yet.</td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+    const categoryTotals = {{ analytics.category_kg | tojson }};
+    const chartEl = document.getElementById("categoryChart");
+    if (chartEl && window.Chart) {
+        new Chart(chartEl, {
+            type: "bar",
+            data: {
+                labels: ["Yellow (Infectious)", "Red (Plastics)", "White (Sharps)", "Blue (Glassware)"],
+                datasets: [{
+                    label: "Weight (kg)",
+                    data: [categoryTotals.YELLOW || 0, categoryTotals.RED || 0, categoryTotals.WHITE || 0, categoryTotals.BLUE || 0],
+                    backgroundColor: ["#facc15", "#ef4444", "#cbd5e1", "#3b82f6"],
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true } }
+            }
+        });
+    }
+
+    const civicMonthInput = document.getElementById("civicReportMonth");
+    if (civicMonthInput) {
+        civicMonthInput.addEventListener("change", () => {
+            const m = encodeURIComponent(civicMonthInput.value);
+            document.getElementById("civicCsvBtn").href = `/civic/reports/export.csv?month=${m}`;
+            document.getElementById("civicPdfBtn").href = `/civic/reports/export.pdf?month=${m}`;
+        });
+    }
+
+    function assignCollector(wid) {
+        const sel = document.getElementById(`colSelect-${wid}`);
+        const collectorId = sel ? sel.value : "";
+        if (!collectorId) { alert("Please select a collector"); return; }
+
+        fetch(`/civic/api/assign_waste/${wid}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ collector_id: collectorId })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) { alert(`Assigned to ${data.collector}`); location.reload(); }
+                else { alert(data.message || "Assignment failed"); }
+            });
+    }
+    // Leaflet map initialization
+    const map = L.map('map').setView([21.2514, 81.6296], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    // Dummy pins for visual demonstration
+    L.marker([21.2514, 81.6296]).addTo(map).bindPopup('<b>Central City Hospital</b><br>Waste Status: Compliant');
+    L.marker([21.2400, 81.6300]).addTo(map).bindPopup('<b>BioWaste Autoclave Unit</b><br>Processing Active');
+
+    function approveUser(uid) {
+        fetch(`/civic/api/approve_user/${uid}`, { method: "POST" })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) { alert("User approved successfully"); location.reload(); }
+                else { alert(data.message); }
+            });
+    }
+
+    function rejectUser(uid) {
+        fetch(`/civic/api/reject_user/${uid}`, { method: "POST" })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) { alert("User rejected"); location.reload(); }
+                else { alert(data.message); }
+            });
+    }
+</script>
+{% endblock %}

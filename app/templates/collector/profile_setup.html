@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Collector Profile Setup | MediBio{% endblock %}
+
+{% block sidebar_nav %}
+<a href="{{ url_for('collector.dashboard') }}" class="nav-link"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
+<a href="{{ url_for('collector.profile_setup') }}" class="nav-link active"><i class="fa-solid fa-id-badge"></i> Profile</a>
+{% endblock %}
+
+{% block breadcrumb %}Collector Profile Setup{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="civic-card">
+            <div class="card-body p-4 p-md-5">
+                <h5 class="fw-bold mb-1">Collector Profile Setup</h5>
+                <p class="text-muted small mb-4">Register your transport vehicle and authorized collection zone.</p>
+                <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Collector Name</label>
+                            <input type="text" class="form-control bg-light" name="collector_name" required value="{{ current_user.details.get('collector_name', '') }}">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Agency / Company Name</label>
+                            <input type="text" class="form-control bg-light" name="agency_name" required value="{{ current_user.details.get('agency_name', '') }}">
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Vehicle Number</label>
+                            <input type="text" class="form-control bg-light" name="vehicle_number" placeholder="CG-04-AB-1234" required value="{{ current_user.details.get('vehicle_number', '') }}">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Vehicle Type</label>
+                            <select class="form-select bg-light" name="vehicle_type" required>
+                                {% for vtype in ['Closed Van', 'Refrigerated Vehicle', 'Covered Truck'] %}
+                                <option {% if current_user.details.get('vehicle_type') == vtype %}selected{% endif %}>{{ vtype }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Assigned Zone / Area</label>
+                        <input type="text" class="form-control bg-light" name="assigned_zone" placeholder="Central Zone" required value="{{ current_user.details.get('assigned_zone', '') }}">
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">Contact Number</label>
+                            <input type="tel" class="form-control bg-light" name="contact_number" required value="{{ current_user.details.get('contact_number', '') }}">
+                        </div>
+                        <div class="col-md-6 mb-4">
+                            <label class="form-label fw-medium">Authorization ID</label>
+                            <input type="text" class="form-control bg-light" name="authorization_id" placeholder="COL-AUTH-2026-01" required value="{{ current_user.details.get('authorization_id', '') }}">
+                        </div>
+                    </div>
+                    <button class="btn action-btn-primary w-100 py-2.5 rounded-3">Save Collector Profile</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

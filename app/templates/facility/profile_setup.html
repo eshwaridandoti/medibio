@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Facility Profile Setup | MediBio{% endblock %}
+
+{% block sidebar_nav %}
+<a href="{{ url_for('facility.dashboard') }}" class="nav-link"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
+<a href="{{ url_for('facility.profile_setup') }}" class="nav-link active"><i class="fa-solid fa-building"></i> Profile</a>
+{% endblock %}
+
+{% block breadcrumb %}Facility Profile Setup{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="civic-card">
+            <div class="card-body p-4 p-md-5">
+                <h5 class="fw-bold mb-1">Facility Profile Setup</h5>
+                <p class="text-muted small mb-4">Complete your healthcare facility registration details for Civic Authority verification.</p>
+                {% set saved_cats = current_user.details.get('waste_categories', []) %}
+                <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Facility Name</label>
+                        <input type="text" class="form-control bg-light" name="facility_name" required value="{{ current_user.details.get('facility_name', '') }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Facility Type</label>
+                        <select class="form-select bg-light" name="facility_type" required>
+                            {% for ftype in ['Hospital', 'Clinic', 'Diagnostic Lab', 'Medical College'] %}
+                            <option {% if current_user.details.get('facility_type') == ftype %}selected{% endif %}>{{ ftype }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">BMW Registration ID</label>
+                            <input type="text" class="form-control bg-light" name="registration_id" required value="{{ current_user.details.get('registration_id', '') }}">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label fw-medium">License Number</label>
+                            <input type="text" class="form-control bg-light" name="license_no" required value="{{ current_user.details.get('license_no', '') }}">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Address</label>
+                        <textarea class="form-control bg-light" name="address" rows="2" required>{{ current_user.details.get('address', '') }}</textarea>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-medium">City</label>
+                            <input type="text" class="form-control bg-light" name="city" value="{{ current_user.details.get('city', '') }}">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-medium">State</label>
+                            <input type="text" class="form-control bg-light" name="state" value="{{ current_user.details.get('state', '') }}">
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-medium">Pincode</label>
+                            <input type="text" class="form-control bg-light" name="pincode" value="{{ current_user.details.get('pincode', '') }}">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-medium">Max Daily Waste Capacity (kg)</label>
+                        <input type="number" class="form-control bg-light" name="max_capacity" value="{{ current_user.details.get('max_capacity', '') }}">
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label fw-medium d-block">Authorized CPCB Waste Categories</label>
+                        <div class="d-flex flex-wrap gap-3">
+                            {% for cat in ['YELLOW', 'RED', 'WHITE', 'BLUE'] %}
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="waste_categories" value="{{ cat }}" id="cat-{{ cat }}"
+                                    {% if cat in saved_cats or cat|lower in saved_cats %}checked{% endif %}>
+                                <label class="form-check-label" for="cat-{{ cat }}">{{ cat|title }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <button class="btn action-btn-primary w-100 py-2.5 rounded-3">Save Facility Profile</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

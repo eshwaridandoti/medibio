@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | MediBio</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <div class="brand-icon">
+                <i class="fa-solid fa-leaf"></i>
+            </div>
+            <h4 class="mb-1 fw-bold" style="color: var(--primary);">MediBio</h4>
+            <p class="text-muted small mb-0">Biomedical Waste Segregation &amp; Chain-of-Custody</p>
+        </div>
+        <div class="auth-body">
+            <h5 class="text-center fw-semibold mb-4">Sign In</h5>
+
+            {% if error %}
+                <div class="alert alert-danger border-0 py-2 small">{{ error }}</div>
+            {% endif %}
+
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="mb-3">
+                    <label class="form-label fw-medium small text-secondary">Email</label>
+                    <input type="email" id="loginEmail" name="email" class="form-control bg-light border-0 py-2.5" placeholder="you@example.com" required>
+                </div>
+                <div class="mb-4">
+                    <label class="form-label fw-medium small text-secondary">Password</label>
+                    <input type="password" id="loginPassword" name="password" class="form-control bg-light border-0 py-2.5" placeholder="••••••••" required>
+                </div>
+                <button type="submit" class="btn action-btn-primary w-100 py-2.5 rounded-3">
+                    <i class="fa-solid fa-right-to-bracket me-2"></i>Login
+                </button>
+            </form>
+            {% if show_demo %}
+            <div class="mt-4 pt-3 border-top">
+                <div class="small fw-semibold text-muted mb-2 text-center">Demo Accounts (password: <code>admin</code>)</div>
+                <div class="d-grid gap-2" style="grid-template-columns: 1fr 1fr; display: grid;">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillDemo('civic@mail.com')">Civic Admin</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillDemo('facility@mail.com')">Facility</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillDemo('collector@mail.com')">Collector</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fillDemo('disposal@mail.com')">Disposal</button>
+                </div>
+            </div>
+            <script>
+                function fillDemo(email) {
+                    document.getElementById("loginEmail").value = email;
+                    document.getElementById("loginPassword").value = "admin";
+                }
+            </script>
+            {% endif %}
+        </div>
+        <div class="auth-footer">
+            <small class="text-muted">
+                Don't have an account?
+                <a href="{{ url_for('auth.register') }}" class="fw-semibold text-decoration-none" style="color: var(--primary);">Register</a>
+            </small>
+        </div>
+    </div>
+</div>
+</body>
+</html>
