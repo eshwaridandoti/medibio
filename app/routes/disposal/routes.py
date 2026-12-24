@@ -22,7 +22,21 @@ def dashboard():
         hour=0, minute=0, second=0, microsecond=0
     )
 
-    assigned_today = Waste.count(status="collected", created_at_gte=start_of_today)
+    incoming_candidates = Waste.find(statuses=["collected", "in_transit"], limit=25)
+    incoming_waste = [
+        w
+        for w in incoming_candidates
+        if w._processing_facility in (None, current_user.id)
+    ]
+
+    today_incoming = Waste.find(
+        statuses=["collected", "in_transit"], created_at_gte=start_of_today
+    )
+    assigned_today = sum(
+        1
+        for w in today_incoming
+        if w._processing_facility in (None, current_user.id)
+    )
 
     disposed_waste = Waste.find(
         status="disposed",
@@ -35,6 +49,7 @@ def dashboard():
         "disposal/dashboard.html",
         assigned_today=assigned_today,
         disposed_today_kg=disposed_today_kg,
+        incoming_waste=incoming_waste,
         disposed_waste=disposed_waste,
     )
 
@@ -70,12 +85,23 @@ def profile_setup():
 @approved_required
 def verify_waste(wid):
     try:
-        waste = Waste.get_by_id(wid, status="collected")
+        waste = Waste.get_by_id(wid)
 
-        if not waste:
+        if not waste or (waste.status or "").lower() not in ("collected", "in_transit"):
             return (
                 jsonify({"success": False, "message": "Waste not eligible for disposal"}),
                 404,
+            )
+
+        if waste._processing_facility not in (None, current_user.id):
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "message": "Waste batch is assigned to another disposal facility",
+                    }
+                ),
+                403,
             )
 
         return jsonify(
@@ -83,6 +109,7 @@ def verify_waste(wid):
                 "success": True,
                 "waste": {
                     "id": str(waste.id),
+                    "batch_code": waste.batch_code or str(waste.id),
                     "category": waste.category,
                     "quantity": waste.quantity,
                     "facility": (
@@ -117,7 +144,7 @@ def mark_disposed(wid):
     if not waste:
         return jsonify({"success": False, "message": "Waste not found"}), 404
 
-    if waste.status != "collected":
+    if (waste.status or "").lower() not in ("collected", "in_transit"):
         return (
             jsonify(
                 {
@@ -128,9 +155,21 @@ def mark_disposed(wid):
             409,
         )
 
+    if waste._processing_facility not in (None, current_user.id):
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "message": "Waste batch is assigned to another disposal facility",
+                }
+            ),
+            403,
+        )
+
     waste.update_fields(
         status="disposed",
         disposed_by=current_user.id,
+        processing_facility=current_user.id,
         disposal_method=method,
         disposed_quantity=waste.quantity,
         processed_at=datetime.now(IST),

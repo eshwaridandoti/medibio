@@ -517,3 +517,88 @@ def test_cpcb_rule_engine_dispatch_48h_and_reports(client):
     assert _login(client, facility.email, "pass123").status_code == 302
     assert client.get("/facility/reports/export.csv").status_code == 200
     assert client.get("/facility/reports/export.pdf").data.startswith(b"%PDF-")
+
+
+def test_collector_accept_picked_up_and_handover_flow(client):
+    facility = _create_user(
+        "fac_q@mail.com",
+        "pass123",
+        Roles.FACILITY,
+        status=ACCOUNT_STATUS[1],
+        details={"facility_name": "Metro Clinic", "address": "MG Road"},
+    )
+    collector = _create_user(
+        "col_q@mail.com",
+        "pass123",
+        Roles.COLLECTOR,
+        status=ACCOUNT_STATUS[1],
+        details={"agency_name": "GreenFleet", "collector_name": "Ravi"},
+    )
+    disposal = _create_user(
+        "disp_q@mail.com",
+        "pass123",
+        Roles.DISPOSAL,
+        status=ACCOUNT_STATUS[1],
+        details={"unit_name": "EcoBurn CBWTF", "facility_type": "CBWTF"},
+    )
+
+    # Facility generates waste
+    assert _login(client, facility.email, "pass123").status_code == 302
+    fac_csrf = _extract_csrf(client.get("/facility/dashboard").data)
+    gen_res = client.post(
+        "/facility/api/generate_waste",
+        json={"waste_item": "iv_tubes", "quantity": 5.0, "storage_location": "Bay 2"},
+        headers={"X-CSRFToken": fac_csrf},
+    )
+    assert gen_res.status_code == 201
+    wid = gen_res.get_json()["waste_id"]
+
+    # Collector sees interactive Pending / Assigned / Picked Up options, accepts -> collects -> hands over
+    assert _login(client, collector.email, "pass123").status_code == 302
+    col_dash = client.get("/collector/dashboard")
+    assert col_dash.status_code == 200
+    assert b"markPickedUp(" in col_dash.data
+    assert b"EcoBurn CBWTF" in col_dash.data
+    col_csrf = _extract_csrf(col_dash.data)
+
+    accept_res = client.post(
+        f"/collector/api/accept_waste/{wid}",
+        headers={"X-CSRFToken": col_csrf},
+    )
+    assert accept_res.status_code == 200
+    assert Waste.get_by_id(wid).status == "assigned"
+
+    pickup_res = client.post(
+        f"/collector/api/collect_waste/{wid}",
+        headers={"X-CSRFToken": col_csrf},
+    )
+    assert pickup_res.status_code == 200
+    assert Waste.get_by_id(wid).status == "collected"
+
+    handover_res = client.post(
+        "/collector/api/handover",
+        json={"waste_id": wid, "disposal_id": disposal.id},
+        headers={"X-CSRFToken": col_csrf},
+    )
+    assert handover_res.status_code == 200
+    assert Waste.get_by_id(wid).status == "in_transit"
+
+    # Disposal sees incoming queue item, verifies, and marks disposed
+    assert _login(client, disposal.email, "pass123").status_code == 302
+    disp_dash = client.get("/disposal/dashboard")
+    assert disp_dash.status_code == 200
+    assert b"Incoming Waste Queue" in disp_dash.data
+    assert b"Verify &amp; Dispose" in disp_dash.data
+    disp_csrf = _extract_csrf(disp_dash.data)
+
+    ver_res = client.get(f"/disposal/api/verify_waste/{wid}")
+    assert ver_res.status_code == 200
+    assert ver_res.get_json()["waste"]["facility"] == "Metro Clinic"
+
+    done_res = client.post(
+        f"/disposal/api/mark_disposed/{wid}",
+        json={"method": "Autoclaving"},
+        headers={"X-CSRFToken": disp_csrf},
+    )
+    assert done_res.status_code == 200
+    assert Waste.get_by_id(wid).status == "disposed"

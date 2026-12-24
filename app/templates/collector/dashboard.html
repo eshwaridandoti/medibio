@@ -113,13 +113,17 @@
     {% for item in recent_items %}
     {% set i = item.waste %}
     {% set sla = item.sla %}
+    {% set st = (i.status or '')|lower %}
+    {% set owned_or_open = (i._collected_by is none or i._collected_by == current_user.id) %}
+    {% set can_act = (st in ('pending', 'created')) or (st == 'assigned' and owned_or_open) %}
     <div class="civic-card mb-3 p-3">
-        <div class="row align-items-center">
-            <div class="col-md-3 mb-2 mb-md-0">
+        <div class="row align-items-center g-2">
+            <div class="col-md-3">
                 <div class="fw-bold text-dark fs-6">{{ i.facility_id.details.get('facility_name', 'Facility') if i.facility_id else 'Facility' }}</div>
-                <small class="text-muted"><i class="fa-solid fa-location-dot me-1"></i> {{ i.facility_id.details.get('address', 'Location specified on verification') if i.facility_id else '' }}</small>
+                <small class="text-muted d-block"><i class="fa-solid fa-location-dot me-1"></i> {{ i.facility_id.details.get('address', 'Location specified on verification') if i.facility_id else '' }}</small>
+                <small class="text-muted">{{ i.batch_code or ('Batch #' ~ i.id) }}</small>
             </div>
-            <div class="col-md-3 mb-2 mb-md-0">
+            <div class="col-md-3">
                 <span class="cpcb-pill cpcb-{{ i.category|lower }}">{{ i.category }}</span>
                 <span class="text-muted ms-1">• {{ i.quantity }} kg</span>
                 {% if sla.sla_state == 'OVERDUE' %}
@@ -127,36 +131,70 @@
                 {% elif sla.sla_state == 'DUE_SOON' %}
                 <span class="badge bg-warning text-dark ms-1">{{ sla.remaining_hours }}h left</span>
                 {% endif %}
-                {% if i.status == 'assigned' and i.collected_by %}
-                <div class="small text-primary mt-1"><i class="fa-solid fa-user-tag me-1"></i>Assigned: {{ i.collected_by.details.get('collector_name') or i.collected_by.email }}</div>
+                {% if st == 'assigned' and i.collected_by %}
+                <div class="small text-primary mt-1"><i class="fa-solid fa-user-tag me-1"></i>Assigned: {{ i.collected_by.details.get('collector_name') or i.collected_by.details.get('agency_name') or i.collected_by.email }}</div>
+                {% endif %}
+                {% if i.issue_type %}
+                <div class="small text-danger mt-1"><i class="fa-solid fa-triangle-exclamation me-1"></i>{{ i.issue_type }}</div>
                 {% endif %}
             </div>
-            <div class="col-md-4 mb-2 mb-md-0">
+            <div class="col-md-3">
                 <div class="d-flex align-items-center flex-wrap gap-1">
-                    <span class="status-badge {% if i.status == 'pending' %}bg-warning{% else %}bg-secondary{% endif %}">Pending</span>
+                    <span class="status-badge {% if st in ('pending', 'created') %}bg-warning{% else %}bg-secondary{% endif %}">Pending</span>
                     <i class="fa-solid fa-angle-right text-muted small"></i>
-                    <span class="status-badge {% if i.status == 'assigned' %}bg-primary{% else %}bg-secondary{% endif %}">Assigned</span>
+                    {% if st in ('pending', 'created') %}
+                    <button type="button" class="status-badge border-0 bg-secondary" style="cursor:pointer;" title="Click to assign this pickup to yourself" onclick="acceptBatch('{{ i.id }}')">
+                        Assigned
+                    </button>
+                    {% else %}
+                    <span class="status-badge {% if st == 'assigned' %}bg-primary{% else %}bg-secondary{% endif %}">Assigned</span>
+                    {% endif %}
                     <i class="fa-solid fa-angle-right text-muted small"></i>
-                    <span class="status-badge {% if i.status == 'collected' %}bg-info{% else %}bg-secondary{% endif %}">Picked Up</span>
-                    {% if i.status == "disposed" %}
+                    {% if can_act %}
+                    <button type="button" class="status-badge border-0 bg-info text-white" style="cursor:pointer;" title="Click to mark batch as Picked Up" onclick="markPickedUp('{{ i.id }}', '{{ i.batch_code or i.id }}')">
+                        <i class="fa-solid fa-check me-1"></i>Picked Up
+                    </button>
+                    {% else %}
+                    <span class="status-badge {% if st in ('collected', 'in_transit') %}bg-info{% else %}bg-secondary{% endif %}">Picked Up</span>
+                    {% endif %}
+                    {% if st == 'in_transit' %}
+                    <i class="fa-solid fa-angle-right text-muted small"></i>
+                    <span class="status-badge bg-primary">In Transit</span>
+                    {% elif st == 'disposed' %}
                     <i class="fa-solid fa-angle-right text-muted small"></i>
                     <span class="status-badge bg-success">Disposed</span>
                     {% endif %}
                 </div>
             </div>
-            <div class="col-md-2 text-md-end">
-                {% if i.status in ("pending", "assigned", "CREATED") %}
-                <div class="btn-group">
-                    <button class="btn btn-sm btn-success fw-bold px-3 py-1.5" onclick="openBatchScanner()">
-                        <i class="fa-solid fa-camera me-1"></i> Scan QR
+            <div class="col-md-3 text-md-end">
+                {% if can_act %}
+                <div class="d-inline-flex flex-wrap gap-1 justify-content-md-end">
+                    <button type="button" class="btn btn-sm btn-success fw-bold px-2.5 py-1.5" onclick="markPickedUp('{{ i.id }}', '{{ i.batch_code or i.id }}')">
+                        <i class="fa-solid fa-truck-pickup me-1"></i>Picked Up
                     </button>
-                    <button class="btn btn-sm btn-outline-danger px-2" onclick="openIssueModal('{{ i.id }}')" title="Report Issue">
+                    <button type="button" class="btn btn-sm btn-outline-success fw-semibold px-2 py-1.5" onclick="openBatchScanner('{{ i.id }}')" title="Verify with QR Camera">
+                        <i class="fa-solid fa-qrcode"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger px-2 py-1.5" onclick="openIssueModal('{{ i.id }}')" title="Report Issue">
                         <i class="fa-solid fa-triangle-exclamation"></i>
+                    </button>
+                </div>
+                {% elif st == 'assigned' %}
+                <span class="badge bg-secondary-subtle text-secondary border px-3 py-2 fw-semibold">
+                    <i class="fa-solid fa-lock me-1"></i> Assigned to Other
+                </span>
+                {% elif st == 'collected' %}
+                <div class="d-inline-flex align-items-center gap-2">
+                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2.5 py-2 fw-semibold">
+                        <i class="fa-solid fa-check me-1"></i> Picked Up
+                    </span>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" onclick="selectForHandover('{{ i.id }}')">
+                        Hand Over
                     </button>
                 </div>
                 {% else %}
                 <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold">
-                    <i class="fa-solid fa-check me-1"></i> {{ i.status|capitalize }}
+                    <i class="fa-solid fa-check me-1"></i> {{ i.status.replace('_', ' ')|title }}
                 </span>
                 {% endif %}
             </div>
@@ -173,20 +211,35 @@
     {% endif %}
 
     <!-- Hand Over Section -->
-    <div class="civic-card mt-4 p-4 border-start border-4 border-success">
+    <div id="handoverSection" class="civic-card mt-4 p-4 border-start border-4 border-success">
         <h6 class="fw-bold text-dark mb-2"><i class="fa-solid fa-building-circle-check text-success me-2"></i> Hand Over to Disposal Unit</h6>
-        <p class="text-muted small mb-3">Select the receiving treatment plant or CBWTF facility to log waste batch transfer.</p>
+        <p class="text-muted small mb-3">Select a picked-up batch and the receiving treatment plant (CBWTF) to transfer custody.</p>
         <div class="row g-3 align-items-center">
-            <div class="col-md-8">
-                <select class="form-select bg-light border-0 py-2.5">
-                    <option selected disabled>Select Authorized Disposal Facility</option>
-                    <option>Central Incinerator Facility (CBWTF-01)</option>
-                    <option>BioWaste Autoclave Treatment Unit (AUT-02)</option>
-                    <option>Regional Hazardous Waste Storage (RWS-03)</option>
+            <div class="col-md-4">
+                <select id="handoverWasteSelect" class="form-select bg-light border-0 py-2.5">
+                    {% if handover_batches %}
+                    {% for hb in handover_batches %}
+                    <option value="{{ hb.id }}">
+                        {{ hb.batch_code or ('Batch #' ~ hb.id) }} — {{ hb.category }} ({{ hb.quantity }} kg)
+                    </option>
+                    {% endfor %}
+                    {% else %}
+                    <option value="" selected disabled>No picked-up batches ready</option>
+                    {% endif %}
                 </select>
             </div>
             <div class="col-md-4">
-                <button class="btn action-btn-primary w-100 py-2.5 fw-bold">
+                <select id="handoverDisposalSelect" class="form-select bg-light border-0 py-2.5">
+                    <option value="" selected disabled>Select Authorized Disposal Facility</option>
+                    {% for disp in active_disposals %}
+                    <option value="{{ disp.id }}">
+                        {{ disp.details.get('unit_name') or disp.email }}{% if disp.details.get('facility_type') %} ({{ disp.details.get('facility_type') }}){% endif %}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <button type="button" class="btn action-btn-primary w-100 py-2.5 fw-bold" onclick="submitHandover()" {% if not handover_batches or not active_disposals %}disabled{% endif %}>
                     <i class="fa-solid fa-truck-ramp-box me-1"></i> Mark as Handed Over
                 </button>
             </div>
@@ -235,8 +288,12 @@
                 <video id="video" autoplay playsinline style="width:100%;height:100%;object-fit:cover;"></video>
                 <canvas id="canvas" hidden></canvas>
             </div>
-            <div class="modal-footer bg-dark border-0 justify-content-center">
+            <div class="modal-footer bg-dark border-0 flex-wrap justify-content-between gap-2 px-4">
                 <span id="scanStatus" class="text-white-50 small"><i class="fa-solid fa-spinner fa-spin me-2"></i> Scanning...</span>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <input type="text" id="manualQrInput" class="form-control form-control-sm bg-secondary text-white border-0" style="min-width: 210px;" placeholder="Or enter QR (e.g. WASTE:1)">
+                    <button type="button" class="btn btn-sm btn-success fw-semibold" onclick="verifyManualQr()">Verify</button>
+                </div>
             </div>
         </div>
     </div>
@@ -247,6 +304,65 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
 <script>
 let currentIssueWasteId = null;
+
+function acceptBatch(wasteId) {
+    fetch(`/collector/api/accept_waste/${wasteId}`, { method: "POST" })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                window.location.reload();
+            } else {
+                alert(data.message || "Could not assign batch");
+            }
+        })
+        .catch(() => { alert("Failed to assign batch"); });
+}
+
+function markPickedUp(wasteId, label) {
+    fetch(`/collector/api/collect_waste/${wasteId}`, { method: "POST" })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                window.location.reload();
+            } else {
+                alert(data.message || `Could not mark ${label || wasteId} as Picked Up`);
+            }
+        })
+        .catch(() => { alert("Failed to mark batch as Picked Up"); });
+}
+
+function selectForHandover(wasteId) {
+    const sel = document.getElementById("handoverWasteSelect");
+    if (sel) {
+        sel.value = String(wasteId);
+        document.getElementById("handoverSection")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+}
+
+function submitHandover() {
+    const wasteId = document.getElementById("handoverWasteSelect")?.value;
+    const disposalId = document.getElementById("handoverDisposalSelect")?.value;
+    if (!wasteId || !disposalId) {
+        alert("Please select both a picked-up batch and an authorized disposal facility.");
+        return;
+    }
+
+    fetch("/collector/api/handover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waste_id: wasteId, disposal_id: disposalId })
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            alert(data.message || "Batch handed over successfully");
+            window.location.reload();
+        } else {
+            alert(data.message || "Handover failed");
+        }
+    })
+    .catch(() => { alert("Failed to complete handover"); });
+}
 
 function openIssueModal(wasteId) {
     currentIssueWasteId = wasteId;
@@ -278,25 +394,109 @@ function submitIssue() {
     .catch(() => { alert("Failed to report issue"); });
 }
 
-let videoStream;
+let videoStream = null;
+let scanning = false;
 let scanMode = "facility";
+const qrScannerEl = document.getElementById("qrScannerModal");
+if (qrScannerEl) {
+    qrScannerEl.addEventListener("hidden.bs.modal", stopCamera);
+}
 
-function openFacilityScanner() { scanMode = "facility"; openScanner(); }
-function openBatchScanner() { scanMode = "batch"; openScanner(); }
+function openFacilityScanner() {
+    scanMode = "facility";
+    const input = document.getElementById("manualQrInput");
+    if (input) {
+        input.value = "";
+        input.placeholder = "Or enter Facility QR (e.g. FACILITY:2)";
+    }
+    openScanner();
+}
+
+function openBatchScanner(wasteId) {
+    scanMode = "batch";
+    const input = document.getElementById("manualQrInput");
+    if (input) {
+        input.value = wasteId ? `WASTE:${wasteId}` : "";
+        input.placeholder = "Or enter Waste QR (e.g. WASTE:1)";
+    }
+    openScanner();
+}
 
 function openScanner() {
-    const modal = new bootstrap.Modal(document.getElementById("qrScannerModal"));
+    const statusEl = document.getElementById("scanStatus");
+    if (statusEl) statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i> Scanning...';
+    const modal = new bootstrap.Modal(qrScannerEl);
     modal.show();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (statusEl) statusEl.innerText = "Camera unavailable — enter QR code on the right to verify.";
+        return;
+    }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
     .then(stream => {
         videoStream = stream;
         const video = document.getElementById("video");
         video.srcObject = stream;
-        scanQR();
-    }).catch(err => { alert("Camera access denied or unverified"); });
+        scanning = true;
+        requestAnimationFrame(scanQR);
+    }).catch(() => {
+        if (statusEl) statusEl.innerText = "Camera unavailable — enter QR code on the right to verify.";
+    });
+}
+
+function handleScannedQr(qrData) {
+    const cleaned = (qrData || "").trim();
+    if (!cleaned) return;
+    stopCamera();
+
+    if (scanMode === "facility") {
+        const facilityId = cleaned.startsWith("FACILITY:") ? cleaned.split(":")[1] : cleaned;
+        if (cleaned.startsWith("WASTE:") || !facilityId) {
+            alert("Invalid Facility QR Code");
+            return;
+        }
+        fetch(`/collector/api/verify_facility/${encodeURIComponent(facilityId)}`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    document.getElementById("scanStatus").innerText = "Facility Verified";
+                    alert(`Facility Verified:\n${data.facility.name}`);
+                    window.location.reload();
+                } else { alert(data.message); }
+            })
+            .catch(() => { alert("Verification failed"); });
+        return;
+    }
+
+    if (scanMode === "batch") {
+        const batchId = cleaned.startsWith("WASTE:") ? cleaned.split(":")[1] : cleaned;
+        if (cleaned.startsWith("FACILITY:") || !batchId) {
+            alert("Invalid Waste QR Code");
+            return;
+        }
+        fetch(`/collector/api/collect_waste/${encodeURIComponent(batchId)}`, { method: "POST" })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    document.getElementById("scanStatus").innerText = "Waste Batch Picked Up";
+                    alert("Waste Batch Picked Up");
+                    window.location.reload();
+                } else { alert(data.message); }
+            })
+            .catch(() => { alert("Verification failed"); });
+    }
+}
+
+function verifyManualQr() {
+    const val = document.getElementById("manualQrInput")?.value;
+    if (!val || !val.trim()) {
+        alert("Enter a QR payload or ID first.");
+        return;
+    }
+    handleScannedQr(val);
 }
 
 function scanQR() {
+    if (!scanning) return;
     const video = document.getElementById("video");
     const canvas = document.getElementById("canvas");
     const ctx = canvas.getContext("2d");
@@ -309,40 +509,7 @@ function scanQR() {
         const qr = jsQR(imageData.data, imageData.width, imageData.height);
 
         if (qr) {
-            if (scanMode === "facility") {
-                const qrData = qr.data;
-                if (!qrData.startsWith("FACILITY:")) { alert("Invalid Facility QR Code"); stopCamera(); return; }
-                const facilityId = qrData.split(":")[1];
-                fetch(`/collector/api/verify_facility/${facilityId}`)
-                    .then(res => res.json())
-                    .then(data => {
-                        if (data.success) {
-                            document.getElementById("scanStatus").innerText = "✅ Facility Verified";
-                            alert(`Facility Verified:\n${data.facility.name}`);
-                            window.location.reload();
-                        } else { alert(data.message); window.location.reload(); }
-                    })
-                    .catch(() => { alert("Verification failed"); });
-                stopCamera();
-            }
-
-            if (scanMode === "batch") {
-                const qrData = qr.data;
-                if (!qrData.startsWith("WASTE:")) { alert("Invalid Waste QR Code"); stopCamera(); return; }
-                const batchId = qrData.split(":")[1];
-                fetch(`/collector/api/collect_waste/${batchId}`, { method: "POST" })
-                    .then(res => res.json())
-                    .then(data => {
-                        if (data.success) {
-                            document.getElementById("scanStatus").innerText = "✅ Waste Batch Collected";
-                            alert("Waste Batch Collected:\n" + qr.data);
-                            window.location.reload();
-                        } else { alert(data.message); window.location.reload(); }
-                    })
-                    .catch(() => { alert("Verification failed"); });
-                stopCamera();
-            }
-            stopCamera();
+            handleScannedQr(qr.data);
             return;
         }
     }
@@ -350,7 +517,11 @@ function scanQR() {
 }
 
 function stopCamera() {
-    if (videoStream) { videoStream.getTracks().forEach(track => track.stop()); }
+    scanning = false;
+    if (videoStream) {
+        videoStream.getTracks().forEach(track => track.stop());
+        videoStream = null;
+    }
 }
 </script>
 {% endblock %}

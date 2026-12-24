@@ -234,7 +234,7 @@
                                             {% elif i.status|lower == 'collected' or i.status|lower == 'in_transit' %}bg-info
                                             {% elif i.status|lower == 'disposed' or i.status|lower == 'recycled' %}bg-success
                                             {% else %}bg-secondary{% endif %}">
-                                            {{ i.status|capitalize }}
+                                            {{ i.status.replace('_', ' ')|title }}
                                         </span>
                                     </td>
                                     <td class="text-end">
